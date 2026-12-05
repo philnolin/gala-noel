@@ -85,6 +85,10 @@
   .welcome .bigqr{background:#fff;border-radius:22px;padding:18px;text-align:center;color:var(--dark)}
   .welcome .bigqr svg{width:340px;height:340px;display:block}
   .welcome .url{font-size:15px;margin-top:8px;word-break:break-all;max-width:340px}
+  /* Écran projecteur (#ecran) et mode épuré (touche H) : aucun contrôle visible */
+  body.projo .hbar, body.projo .ctrls, body.projo #list, body.projo #bStart,
+  body.clean .hbar, body.clean .ctrls, body.clean #list, body.clean #bStart{display:none!important}
+  body.projo .stage, body.clean .stage{padding-top:48px}
   .snow{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:0}
 </style>
 </head>
@@ -119,6 +123,7 @@
     <span>🏆 <b>Gala des prix</b> — écran animateur</span>
     <span id="hconn">Connexion…</span>
     <span class="sp"></span>
+    <button class="hbtn" id="bScreen" title="Ouvre une 2e fenêtre sans contrôles, à glisser sur le projecteur">📺 Ouvrir l'écran projecteur</button>
     <button class="hbtn" id="bList">☰ Catégories</button>
     <button class="hbtn" id="bHome">Accueil / code QR</button>
     <button class="hbtn" id="bCsv">Exporter (CSV)</button>
@@ -206,6 +211,7 @@ const ROOM = DATA.room;
 const BROKERS = ["wss://broker.hivemq.com:8884/mqtt", "wss://broker.emqx.io:8084/mqtt"];
 const qs = new URLSearchParams(location.search);
 const TEST = qs.has("test");
+const IS_SCREEN = location.hash.toLowerCase().includes("ecran");
 const IS_HOST = location.hash.toLowerCase().includes("animateur") || qs.get("mode") === "animateur";
 const CATS = DATA.cats;
 const STAFF = DATA.staff;
@@ -315,13 +321,14 @@ function startVoter() {
 }
 
 /* ================================== ANIMATEUR ================================== */
-function startHost() {
+function startHost(screen = false) {
   $("host").classList.remove("hidden");
+  if (screen) document.body.classList.add("projo");
   const voterUrl = location.origin + location.pathname + (TEST ? "?test" : "");
   let state = load("hstate-v3", { q: -1, open: false, reveal: false });
   let votes = load("hvotes-v3", {});           // votes[q][device] = nom
-  const tr = makeTransport(onMsg, (st) => {
-    $("hconn").innerHTML = st.map((on, k) => (on ? "🟢" : "🔴") + " serveur " + (k + 1)).join(" &nbsp; ");
+  const tr = screen ? { sub() {}, pub() {} } : makeTransport(onMsg, (st) => {
+    if ($("hconn")) $("hconn").innerHTML = st.map((on, k) => (on ? "🟢" : "🔴") + " serveur " + (k + 1)).join(" &nbsp; ");
     if (st.some(Boolean)) pubState();
   });
   tr.sub(T("vote")); tr.sub(T("hello"));
@@ -423,15 +430,25 @@ function startHost() {
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "resultats_gala_2026.csv"; a.click();
   };
   document.addEventListener("keydown", (e) => {
-    if (e.target.tagName === "INPUT") return;
+    if (e.target.tagName === "INPUT" || screen) return;
+    if (e.key === "h" || e.key === "H") { document.body.classList.toggle("clean"); return; }
     if (e.key === "ArrowRight" || e.key === "PageDown") go(state.q + 1);
     else if (e.key === "ArrowLeft" || e.key === "PageUp") go(state.q - 1);
     else if (e.key === " ") { e.preventDefault(); state.open ? closeReveal() : openVote(); }
   });
+  $("bScreen").onclick = () => window.open(location.origin + location.pathname + location.search + "#ecran", "galaEcran", "width=1280,height=720");
+  if (screen) {
+    // Écran projecteur : suit l'écran animateur (même navigateur) sans rien contrôler
+    window.addEventListener("storage", (e) => {
+      if (e.key === "hstate-v3") { state = load("hstate-v3", state); render(); }
+      else if (e.key === "hvotes-v3") { votes = load("hvotes-v3", votes); drawWinner(); }
+    });
+    document.addEventListener("dblclick", () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()));
+  }
   render();
 }
 
-if (IS_HOST) startHost(); else startVoter();
+if (IS_SCREEN) startHost(true); else if (IS_HOST) startHost(); else startVoter();
 </script>
 </body>
 </html>
